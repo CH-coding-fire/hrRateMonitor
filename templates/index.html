@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HR Rate Monitor</title>
+    <script src="https://cdn.plot.ly/plotly-2.32.0.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.5/socket.io.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #0f0f1a;
+            color: #e0e0ff;
+            min-height: 100vh;
+        }
+
+        /* ── Header ── */
+        .header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 14px 24px;
+            background: #1a1a2e;
+            border-bottom: 1px solid #252540;
+        }
+        .header h1 {
+            font-size: 20px;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .header h1 .heart {
+            color: #ff4757;
+            animation: pulse 1s ease-in-out infinite;
+        }
+        @keyframes pulse {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.2); }
+        }
+
+        /* ── Status ── */
+        .status-bar {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 14px;
+            color: #8888aa;
+        }
+        .status-dot {
+            width: 10px; height: 10px;
+            border-radius: 50%;
+            background: #666;
+        }
+        .status-dot.connected {
+            background: #2ed573;
+            box-shadow: 0 0 8px #2ed57366;
+        }
+        .status-dot.scanning {
+            background: #ffa502;
+            animation: blink 1s ease-in-out infinite;
+        }
+        .status-dot.disconnected { background: #ff4757; }
+        @keyframes blink {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.3; }
+        }
+
+        /* ── Main layout ── */
+        .main {
+            padding: 24px;
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+
+        /* ── BPM display ── */
+        .bpm-display {
+            text-align: center;
+            padding: 20px 0 24px;
+        }
+        .bpm-value {
+            font-size: 96px;
+            font-weight: 700;
+            color: #ff4757;
+            line-height: 1;
+            font-variant-numeric: tabular-nums;
+        }
+        .bpm-label {
+            font-size: 18px;
+            color: #8888aa;
+            margin-top: 4px;
+        }
+
+        /* ── Range buttons ── */
+        .range-buttons {
+            display: flex;
+            gap: 8px;
+            justify-content: center;
+            margin-bottom: 16px;
+            flex-wrap: wrap;
+        }
+        .range-btn {
+            padding: 8px 16px;
+            border: 1px solid #252540;
+            background: #1a1a2e;
+            color: #8888aa;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 14px;
+            transition: all 0.2s;
+        }
+        .range-btn:hover {
+            border-color: #ff4757;
+            color: #e0e0ff;
+        }
+        .range-btn.active {
+            background: #ff4757;
+            border-color: #ff4757;
+            color: #fff;
+        }
+
+        /* ── Chart ── */
+        #chart {
+            width: 100%;
+            height: 420px;
+            background: #1a1a2e;
+            border-radius: 8px;
+            border: 1px solid #252540;
+        }
+
+        /* ── Alert panel ── */
+        .alert-panel {
+            margin-top: 24px;
+            background: #1a1a2e;
+            border: 1px solid #252540;
+            border-radius: 8px;
+            padding: 20px;
+        }
+        .alert-panel h2 {
+            font-size: 16px;
+            font-weight: 600;
+            margin-bottom: 16px;
+        }
+        .alert-row {
+            display: flex;
+            align-items: center;
+            gap: 20px;
+            flex-wrap: wrap;
+        }
+        .alert-row label {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 14px;
+            color: #8888aa;
+        }
+        .alert-row input[type="number"] {
+            width: 72px;
+            padding: 6px 8px;
+            background: #252540;
+            border: 1px solid #353560;
+            color: #e0e0ff;
+            border-radius: 4px;
+            font-size: 14px;
+        }
+        .alert-row input[type="number"]:focus {
+            outline: none;
+            border-color: #ff4757;
+        }
+
+        /* ── Toggle switch ── */
+        .toggle {
+            position: relative;
+            display: inline-block;
+            width: 44px; height: 24px;
+        }
+        .toggle input { display: none; }
+        .toggle .slider {
+            position: absolute;
+            inset: 0;
+            background: #252540;
+            border-radius: 12px;
+            cursor: pointer;
+            transition: 0.3s;
+        }
+        .toggle .slider::before {
+            content: '';
+            position: absolute;
+            width: 18px; height: 18px;
+            left: 3px; top: 3px;
+            background: #8888aa;
+            border-radius: 50%;
+            transition: 0.3s;
+        }
+        .toggle input:checked + .slider { background: #ff4757; }
+        .toggle input:checked + .slider::before {
+            transform: translateX(20px);
+            background: #fff;
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1><span class="heart">&#9829;</span> HR Rate Monitor</h1>
+        <div class="status-bar">
+            <div class="status-dot" id="status-dot"></div>
+            <span id="status-text">Disconnected</span>
+        </div>
+    </div>
+
+    <div class="main">
+        <div class="bpm-display">
+            <div class="bpm-value" id="current-bpm">--</div>
+            <div class="bpm-label">BPM</div>
+        </div>
+
+        <div class="range-buttons">
+            <button class="range-btn" data-range="60">1m</button>
+            <button class="range-btn active" data-range="300">5m</button>
+            <button class="range-btn" data-range="1800">30m</button>
+            <button class="range-btn" data-range="3600">1h</button>
+            <button class="range-btn" data-range="21600">6h</button>
+            <button class="range-btn" data-range="43200">12h</button>
+            <button class="range-btn" data-range="all">All</button>
+        </div>
+
+        <div id="chart"></div>
+
+        <div class="alert-panel">
+            <h2>HR Alerts</h2>
+            <div class="alert-row">
+                <label>
+                    <span class="toggle">
+                        <input type="checkbox" id="alert-toggle">
+                        <span class="slider"></span>
+                    </span>
+                    Enable voice alerts
+                </label>
+                <label>
+                    Upper:
+                    <input type="number" id="upper-threshold" value="150" min="60" max="220">
+                </label>
+                <label>
+                    Lower:
+                    <input type="number" id="lower-threshold" value="50" min="30" max="150">
+                </label>
+                <label>
+                    Cooldown:
+                    <input type="number" id="alert-cooldown" value="15" min="5" max="120">
+                    sec
+                </label>
+            </div>
+        </div>
+    </div>
+
+    <script src="{{ url_for('static', filename='main.js') }}?v={{ range(1,999999) | random }}"></script>
+</body>
+</html>
